@@ -45,9 +45,11 @@ export default function GameScreen() {
   
   const [playerId, setPlayerId] = useState<Id<"players"> | null>(null);
   const [droppingColumn, setDroppingColumn] = useState<number | null>(null);
+  const [botThinking, setBotThinking] = useState(false);
 
   const game = useQuery(api.games.getGame, { gameId });
   const makeMove = useMutation(api.games.makeMove);
+  const makeBotMove = useMutation(api.games.makeBotMove);
   const leaveGame = useMutation(api.games.leaveGame);
 
   // Animation values
@@ -81,18 +83,56 @@ export default function GameScreen() {
     }
   }, [game?.status, game?.winner]);
 
+  // Handle bot moves
+  useEffect(() => {
+    const gameMode = game?.gameMode || "multiplayer";
+    if (gameMode === "bot" && 
+        game?.status === "playing" && 
+        game.currentPlayer === "yellow" && 
+        !botThinking) {
+      setBotThinking(true);
+      
+      // Add a delay to make bot moves feel more natural
+      const timer = setTimeout(async () => {
+        try {
+          await makeBotMove({ gameId });
+        } catch (error) {
+          console.error("Bot move failed:", error);
+        } finally {
+          setBotThinking(false);
+        }
+      }, 1000 + Math.random() * 1000); // 1-2 second delay
+      
+      return () => clearTimeout(timer);
+    }
+  }, [game?.currentPlayer, game?.gameMode, game?.status, botThinking]);
+
   const handleColumnPress = async (column: number) => {
-    if (!game || !playerId || game.status !== "playing" || droppingColumn !== null) {
+    if (!game || !playerId || game.status !== "playing" || droppingColumn !== null || botThinking) {
       return;
     }
 
-    const playerColor = game.redPlayer === playerId ? "red" : "yellow";
-    if (game.currentPlayer !== playerColor) {
-      Alert.alert("Not Your Turn", "Wait for your opponent to make a move");
-      if (Platform.OS !== "web") {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    const gameMode = game.gameMode || "multiplayer";
+
+    // For bot games, player is always red
+    if (gameMode === "bot") {
+      if (game.currentPlayer !== "red") {
+        Alert.alert("Not Your Turn", "Wait for the bot to make a move");
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        }
+        return;
       }
-      return;
+    } else {
+      // Multiplayer logic
+      const playerColor = game.redPlayer === playerId ? "red" : "yellow";
+      if (game.currentPlayer !== playerColor) {
+        Alert.alert("Not Your Turn", "Wait for your opponent to make a move");
+        if (Platform.OS !== "web") {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        }
+        return;
+      }
     }
 
     // Check if column is full
@@ -191,9 +231,22 @@ export default function GameScreen() {
     return <LoadingSpinner message="Loading game..." />;
   }
 
-  const playerColor = game.redPlayer === playerId ? "red" : "yellow";
+  const gameMode = game.gameMode || "multiplayer";
+  const isMultiplayer = gameMode === "multiplayer";
+  const playerColor = isMultiplayer ? (game.redPlayer === playerId ? "red" : "yellow") : "red";
   const isPlayerTurn = game.currentPlayer === playerColor;
-  const opponentName = playerColor === "red" ? game.yellowPlayerName : game.redPlayerName;
+  const opponentName = isMultiplayer 
+    ? (playerColor === "red" ? game.yellowPlayerName : game.redPlayerName)
+    : "Bot";
+
+  const getBotDifficultyEmoji = (difficulty?: string) => {
+    switch (difficulty) {
+      case "easy": return "😊";
+      case "medium": return "🤔";
+      case "hard": return "🧠";
+      default: return "🤖";
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -204,12 +257,18 @@ export default function GameScreen() {
         
         <View style={styles.gameInfo}>
           <Text style={styles.gameTitle}>4 in a Row</Text>
+          {gameMode === "bot" && (
+            <Text style={styles.gameModeText}>
+              vs {getBotDifficultyEmoji(game.botDifficulty)} {game.botDifficulty?.toUpperCase()} Bot
+            </Text>
+          )}
           {game.status === "waiting" && (
             <Text style={styles.statusText}>Waiting for opponent...</Text>
           )}
           {game.status === "playing" && (
             <Text style={[styles.statusText, isPlayerTurn && styles.yourTurn]}>
-              {isPlayerTurn ? "Your turn!" : `${opponentName}'s turn`}
+              {botThinking ? "Bot is thinking..." : 
+               isPlayerTurn ? "Your turn!" : `${opponentName}'s turn`}
             </Text>
           )}
           {game.status === "finished" && (
@@ -217,9 +276,9 @@ export default function GameScreen() {
               <Text style={[styles.statusText, styles.gameOver]}>
                 {game.winner === "draw" 
                   ? "It's a draw!" 
-                  : game.winner === playerColor 
-                    ? "You won! 🎉" 
-                    : `${opponentName} won!`
+                  : gameMode === "bot"
+                    ? (game.winner === "red" ? "You won! 🎉" : "Bot won! 🤖")
+                    : (game.winner === playerColor ? "You won! 🎉" : `${opponentName} won!`)
                 }
               </Text>
             </Animated.View>
@@ -229,16 +288,19 @@ export default function GameScreen() {
 
       <View style={styles.playersContainer}>
         <PlayerCard
-          name={game.redPlayerName || "Red Player"}
+          name={gameMode === "bot" ? (global as any).playerName || "You" : (game.redPlayerName || "Red Player")}
           color="red"
           isActive={game.currentPlayer === "red"}
-          isYou={playerColor === "red"}
+          isYou={gameMode === "bot" || playerColor === "red"}
         />
         <PlayerCard
-          name={game.yellowPlayerName || "Yellow Player"}
+          name={gameMode === "bot" 
+            ? `${getBotDifficultyEmoji(game.botDifficulty)} ${game.botDifficulty?.toUpperCase()} Bot`
+            : (game.yellowPlayerName || "Yellow Player")
+          }
           color="yellow"
           isActive={game.currentPlayer === "yellow"}
-          isYou={playerColor === "yellow"}
+          isYou={gameMode === "multiplayer" && playerColor === "yellow"}
         />
       </View>
 
@@ -250,7 +312,7 @@ export default function GameScreen() {
               <ColumnIndicator
                 key={col}
                 onPress={() => handleColumnPress(col)}
-                disabled={game.status !== "playing" || !isPlayerTurn || droppingColumn !== null}
+                disabled={game.status !== "playing" || !isPlayerTurn || droppingColumn !== null || botThinking}
                 width={CELL_SIZE}
               />
             ))}
@@ -279,7 +341,7 @@ export default function GameScreen() {
       <VictoryAnimation
         winner={game.winner || "draw"}
         isVisible={game.status === "finished"}
-        playerWon={game.winner === playerColor}
+        playerWon={gameMode === "bot" ? game.winner === "red" : game.winner === playerColor}
       />
     </SafeAreaView>
   );
@@ -411,5 +473,11 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 18,
     fontWeight: "600",
+  },
+  gameModeText: {
+    fontSize: 14,
+    color: "#8b5cf6",
+    fontWeight: "600",
+    marginTop: 2,
   },
 });

@@ -14,6 +14,8 @@ export default defineSchema({
     winningCells: v.optional(v.array(v.object({ row: v.number(), col: v.number() }))),
     redPlayer: v.optional(v.id("players")),
     yellowPlayer: v.optional(v.id("players")),
+    gameMode: v.optional(v.union(v.literal("multiplayer"), v.literal("bot"))),
+    botDifficulty: v.optional(v.union(v.literal("easy"), v.literal("medium"), v.literal("hard"))),
     lastMove: v.optional(v.object({
       row: v.number(),
       col: v.number(),
@@ -21,7 +23,8 @@ export default defineSchema({
     })),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_status", ["status"]),
+  }).index("by_status", ["status"])
+    .index("by_mode", ["gameMode"]),
 
   players: defineTable({
     name: v.string(),

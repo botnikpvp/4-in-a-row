@@ -20,6 +20,7 @@ export default function HomeScreen() {
   const [playerName, setPlayerName] = useState("");
   const [playerId, setPlayerId] = useState<Id<"players"> | null>(null);
   const [isCreatingPlayer, setIsCreatingPlayer] = useState(false);
+  const [selectedDifficulty, setSelectedDifficulty] = useState<"easy" | "medium" | "hard">("hard");
 
   const createPlayer = useMutation(api.players.createPlayer);
   const createGame = useMutation(api.games.createGame);
@@ -49,11 +50,26 @@ export default function HomeScreen() {
     }
   };
 
+  const handleCreateBotGame = async (difficulty: "easy" | "medium" | "hard") => {
+    if (!playerId) return;
+
+    try {
+      const gameId = await createGame({ gameMode: "bot", botDifficulty: difficulty });
+      await joinGame({ gameId, playerId });
+      if (Platform.OS !== "web") {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      router.push(`/game/${gameId}?playerId=${playerId}`);
+    } catch (error) {
+      Alert.alert("Error", "Failed to create bot game");
+    }
+  };
+
   const handleCreateGame = async () => {
     if (!playerId) return;
 
     try {
-      const gameId = await createGame({});
+      const gameId = await createGame({ gameMode: "multiplayer" });
       await joinGame({ gameId, playerId });
       if (Platform.OS !== "web") {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -126,44 +142,88 @@ export default function HomeScreen() {
           <Text style={styles.welcomeText}>Welcome, {playerName}!</Text>
 
           <View style={styles.actionsContainer}>
-            <TouchableOpacity
-              style={[styles.button, styles.createButton]}
-              onPress={handleCreateGame}
-            >
-              <Text style={styles.buttonText}>Create New Game</Text>
-            </TouchableOpacity>
-
-            <View style={styles.gamesSection}>
-              <Text style={styles.sectionTitle}>Available Games</Text>
-              {availableGames === undefined ? (
-                <Text style={styles.loadingText}>Loading games...</Text>
-              ) : availableGames.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <Text style={styles.emptyText}>🎮</Text>
-                  <Text style={styles.emptySubtext}>No games available</Text>
-                  <Text style={styles.emptyHint}>Create a new game to start playing!</Text>
+            {/* Bot Game Section */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>🤖 Play Against Bot</Text>
+              <Text style={styles.sectionSubtitle}>Challenge our AI opponent</Text>
+              
+              <View style={styles.difficultyContainer}>
+                <Text style={styles.difficultyLabel}>Difficulty:</Text>
+                <View style={styles.difficultyButtons}>
+                  {(["easy", "medium", "hard"] as const).map((difficulty) => (
+                    <TouchableOpacity
+                      key={difficulty}
+                      style={[
+                        styles.difficultyButton,
+                        selectedDifficulty === difficulty && styles.selectedDifficulty
+                      ]}
+                      onPress={() => setSelectedDifficulty(difficulty)}
+                    >
+                      <Text style={[
+                        styles.difficultyButtonText,
+                        selectedDifficulty === difficulty && styles.selectedDifficultyText
+                      ]}>
+                        {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
                 </View>
-              ) : (
-                availableGames.map((game) => (
-                  <TouchableOpacity
-                    key={game._id}
-                    style={styles.gameItem}
-                    onPress={() => handleJoinGame(game._id)}
-                  >
-                    <View style={styles.gameInfo}>
-                      <Text style={styles.gameTitle}>
-                        {game.redPlayerName ? `${game.redPlayerName}'s Game` : "New Game"}
-                      </Text>
-                      <Text style={styles.gameStatus}>
-                        {game.playersCount}/2 players • Waiting
-                      </Text>
-                    </View>
-                    <View style={styles.joinButton}>
-                      <Text style={styles.joinButtonText}>Join</Text>
-                    </View>
-                  </TouchableOpacity>
-                ))
-              )}
+              </View>
+              
+              <TouchableOpacity
+                style={[styles.button, styles.botButton]}
+                onPress={() => handleCreateBotGame(selectedDifficulty)}
+              >
+                <Text style={styles.buttonText}>
+                  Play vs {selectedDifficulty.charAt(0).toUpperCase() + selectedDifficulty.slice(1)} Bot
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Multiplayer Section */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>👥 Multiplayer</Text>
+              <Text style={styles.sectionSubtitle}>Play against other players</Text>
+              
+              <TouchableOpacity
+                style={[styles.button, styles.createButton]}
+                onPress={handleCreateGame}
+              >
+                <Text style={styles.buttonText}>Create New Game</Text>
+              </TouchableOpacity>
+
+              <View style={styles.multiplayerGamesSection}>
+                <Text style={styles.availableGamesTitle}>Available Games</Text>
+                {availableGames === undefined ? (
+                  <Text style={styles.loadingText}>Loading games...</Text>
+                ) : availableGames.length === 0 ? (
+                  <View style={styles.emptyState}>
+                    <Text style={styles.emptyText}>🎮</Text>
+                    <Text style={styles.emptySubtext}>No games available</Text>
+                    <Text style={styles.emptyHint}>Create a new game to start playing!</Text>
+                  </View>
+                ) : (
+                  availableGames.map((game) => (
+                    <TouchableOpacity
+                      key={game._id}
+                      style={styles.gameItem}
+                      onPress={() => handleJoinGame(game._id)}
+                    >
+                      <View style={styles.gameInfo}>
+                        <Text style={styles.gameTitle}>
+                          {game.redPlayerName ? `${game.redPlayerName}'s Game` : "New Game"}
+                        </Text>
+                        <Text style={styles.gameStatus}>
+                          {game.playersCount}/2 players • Waiting
+                        </Text>
+                      </View>
+                      <View style={styles.joinButton}>
+                        <Text style={styles.joinButtonText}>Join</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
             </View>
           </View>
         </View>
@@ -259,14 +319,66 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
   },
-  gamesSection: {
-    flex: 1,
+  section: {
+    marginBottom: 32,
   },
   sectionTitle: {
     fontSize: 20,
     fontWeight: "bold",
     color: "#1e293b",
+    marginBottom: 4,
+  },
+  sectionSubtitle: {
+    fontSize: 14,
+    color: "#64748b",
     marginBottom: 16,
+  },
+  difficultyContainer: {
+    marginBottom: 16,
+  },
+  difficultyLabel: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#374151",
+    marginBottom: 8,
+  },
+  difficultyButtons: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  difficultyButton: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#ffffff",
+    borderWidth: 2,
+    borderColor: "#e2e8f0",
+    alignItems: "center",
+  },
+  selectedDifficulty: {
+    backgroundColor: "#3b82f6",
+    borderColor: "#3b82f6",
+  },
+  difficultyButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#64748b",
+  },
+  selectedDifficultyText: {
+    color: "#ffffff",
+  },
+  botButton: {
+    backgroundColor: "#8b5cf6",
+  },
+  availableGamesTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#374151",
+    marginBottom: 12,
+  },
+  multiplayerGamesSection: {
+    marginTop: 16,
   },
   loadingText: {
     textAlign: "center",
